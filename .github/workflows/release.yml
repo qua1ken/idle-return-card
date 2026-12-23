@@ -1,0 +1,66 @@
+name: Release
+
+# Veröffentlicht ein Release, sobald auf main eine neue Version in package.json
+# steht: Minor- und Major-Versionen (x.y.0) als normales Release,
+# Patch-Versionen als Vorabversion (Pre-release). Die Release Notes kommen aus
+# release-notes/<Version>.md; ohne diese Datei erzeugt GitHub sie.
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      prerelease: ${{ steps.version.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(jq -r .version package.json)
+          if ! [[ $version =~ ^[0-9]+\.[0-9]+\.([0-9]+)$ ]]; then
+            echo "::error::Ungültige Version in package.json: $version"
+            exit 1
+          fi
+          [[ ${BASH_REMATCH[1]} == 0 ]] && prerelease=false || prerelease=true
+          releases=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name')
+          if grep -qxF "$version" <<< "$releases"; then
+            echo "$version ist bereits veröffentlicht"
+            exit 0
+          fi
+          echo "tag=$version" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$prerelease" >> "$GITHUB_OUTPUT"
+
+  tests:
+    needs: check
+    if: needs.check.outputs.tag != ''
+    uses: ./.github/workflows/tests.yml
+
+  release:
+    needs: [check, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          PRERELEASE: ${{ needs.check.outputs.prerelease }}
+        run: |
+          notes=(--generate-notes)
+          if [[ -f release-notes/$TAG.md ]]; then
+            notes=(--notes-file "release-notes/$TAG.md")
+          fi
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "$TAG" "${notes[@]}" \
+            --prerelease="$PRERELEASE"
