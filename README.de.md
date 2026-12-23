@@ -6,6 +6,8 @@ Eine Dashboard-Karte für Home Assistant, die zu einer festgelegten Seite zurüc
 
 Die Karte ist unsichtbar. Zu sehen ist sie nur beim Bearbeiten des Dashboards.
 
+![Karteneditor mit Zielseite und Zeit](images/editor.png)
+
 ## Installation
 
 Benötigt Home Assistant 2026.11 oder neuer.

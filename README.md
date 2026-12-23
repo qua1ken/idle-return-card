@@ -6,6 +6,8 @@ A Home Assistant dashboard card that returns to a chosen page when nobody has us
 
 The card is invisible. You only see it while editing the dashboard.
 
+![Card editor with target page and time](images/editor.png)
+
 ## Installation
 
 Requires Home Assistant 2026.11 or newer.
