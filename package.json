@@ -1,6 +1,6 @@
 {
   "name": "idle-return-card",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Home Assistant dashboard card that returns to a chosen page when the device is not in use",
   "private": true,
   "license": "MIT",

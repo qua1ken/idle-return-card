@@ -3,11 +3,19 @@ const TEXTS = {
     notice: (path, minutes) => `Returns to ${path} after ${minutes} min without use`,
     path: "Page to return to",
     after: "Return after (default: 2)",
+    triggers: "Open a page when an entity turns on",
+    entity: "Entity",
+    triggerPath: "Page",
+    trigger: (path, entity) => `Opens ${path} when ${entity} turns on`,
   },
   de: {
     notice: (path, minutes) => `Nach ${minutes} Min. ohne Bedienung zurück zu ${path}`,
     path: "Zurück zu dieser Seite",
     after: "Zurück nach (Standard: 2)",
+    triggers: "Seite öffnen, wenn eine Entität angeht",
+    entity: "Entität",
+    triggerPath: "Seite",
+    trigger: (path, entity) => `Öffnet ${path}, wenn ${entity} angeht`,
   },
 };
 
@@ -18,6 +26,8 @@ const ACTIVITY_EVENTS = ["pointerdown", "touchstart", "touchmove", "wheel", "key
 const STYLES = `
   ha-card { padding:12px 16px; color:var(--secondary-text-color); overflow-wrap:anywhere; }
 `;
+
+const isPath = (path) => typeof path === "string" && /^\/(?![/\\])/.test(path);
 
 const languageOf = (hass) => hass?.locale?.language || hass?.language;
 
@@ -39,12 +49,15 @@ class IdleReturnCard extends HTMLElement {
   }
 
   setConfig(config) {
-    if (typeof config?.path !== "string" || !/^\/(?![/\\])/.test(config.path)) {
+    if (!isPath(config?.path)) {
       throw new Error("'path' must be a page in Home Assistant, such as /lovelace/home");
     }
-    const { after } = config;
+    const { after, triggers } = config;
     if (after != null && !(typeof after === "number" && Number.isFinite(after) && after > 0)) {
       throw new Error("'after' must be a number of minutes greater than 0");
+    }
+    if (triggers != null && !(Array.isArray(triggers) && triggers.every((item) => item?.entity && isPath(item.path)))) {
+      throw new Error("'triggers' must be a list, and every item needs an 'entity' and a 'path' in Home Assistant");
     }
     this._config = config;
     this._update();
@@ -64,9 +77,14 @@ class IdleReturnCard extends HTMLElement {
   }
 
   set hass(hass) {
-    const changed = languageOf(this._hass) !== languageOf(hass);
+    const previous = this._hass;
     this._hass = hass;
-    if (changed) this._update();
+    if (languageOf(previous) !== languageOf(hass)) this._update();
+    // Only from off to on, so that a reload or a returning sensor does not count.
+    const trigger = this._config?.triggers?.find(
+      ({ entity }) => previous?.states?.[entity]?.state === "off" && hass?.states?.[entity]?.state === "on",
+    );
+    if (trigger && this.isConnected && this._mayNavigate()) this._goTo(trigger.path);
   }
 
   // Home Assistant sets this while the dashboard is being edited.
@@ -107,20 +125,37 @@ class IdleReturnCard extends HTMLElement {
     const style = document.createElement("style");
     style.textContent = STYLES;
     const card = document.createElement("ha-card");
-    card.textContent = textsFor(languageOf(this._hass)).notice(this._config.path, this._config.after ?? DEFAULT_MINUTES);
+    const texts = textsFor(languageOf(this._hass));
+    const { path, after, triggers } = this._config;
+    const lines = [
+      texts.notice(path, after ?? DEFAULT_MINUTES),
+      ...(triggers || []).map((trigger) => texts.trigger(trigger.path, trigger.entity)),
+    ];
+    for (const line of lines) {
+      const node = document.createElement("div");
+      node.textContent = line;
+      card.append(node);
+    }
     this.shadowRoot.replaceChildren(style, card);
   }
 
   _check() {
-    if (!this._config || this.preview || document.hidden) return;
+    if (!this._config || !this._mayNavigate()) return;
     if (Date.now() - this._lastActivity < (this._config.after ?? DEFAULT_MINUTES) * 60000) return;
-    if (new URLSearchParams(window.location.search).get("edit") === "1") return;
+    this._goTo(this._config.path);
+  }
+
+  _mayNavigate() {
+    const editing = this.preview || new URLSearchParams(window.location.search).get("edit") === "1";
+    return !editing && !document.hidden;
+  }
+
+  _goTo(path) {
     this._onActivity();
     // Closes the details dialog, which would otherwise stay open on the other page.
     this.dispatchEvent(
       new CustomEvent("hass-more-info", { bubbles: true, composed: true, detail: { entityId: null } }),
     );
-    const { path } = this._config;
     const isOpen = () => window.location.pathname === path.split(/[?#]/)[0];
     if (isOpen()) return;
     // Closing the dialog changes the browser history, so that has to finish first.
@@ -138,10 +173,20 @@ class IdleReturnCard extends HTMLElement {
 
   static getConfigForm() {
     const texts = editorTexts();
+    const triggerFields = {
+      entity: { label: texts.entity, required: true, selector: { entity: {} } },
+      path: { label: texts.triggerPath, required: true, selector: { navigation: {} } },
+    };
     return {
       schema: [
         { name: "path", required: true, selector: { navigation: {} } },
         { name: "after", selector: { number: { min: 1, max: 1440, mode: "box", unit_of_measurement: "min" } } },
+        {
+          name: "triggers",
+          selector: {
+            object: { multiple: true, label_field: "path", description_field: "entity", fields: triggerFields },
+          },
+        },
       ],
       computeLabel: ({ name }) => texts[name],
     };

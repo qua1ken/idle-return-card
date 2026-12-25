@@ -33,6 +33,21 @@ after: 2
 | --- | --- | --- |
 | `path` | **Erforderlich.** Seite, zu der die Karte zurückkehrt | |
 | `after` | Minuten ohne Bedienung bis zur Rückkehr | `2` |
+| `triggers` | Seiten, die sich öffnen, wenn eine Entität angeht | |
+
+### Seite öffnen, wenn etwas passiert
+
+Die Karte kann auch von selbst eine Seite öffnen, zum Beispiel das Kamerabild der Haustür beim Klingeln:
+
+```yaml
+type: custom:idle-return-card
+path: /dashboard-zuhause/uebersicht
+triggers:
+  - entity: binary_sensor.klingel
+    path: /dashboard-zuhause/haustuer
+```
+
+Die Seite öffnet sich, wenn die Entität von `off` zu `on` wechselt. Die Zeit bis zur Rückkehr beginnt dabei neu. Füge die Karte deshalb auch auf dieser Seite ein.
 
 ## Gut zu wissen
 

@@ -33,6 +33,21 @@ after: 2
 | --- | --- | --- |
 | `path` | **Required.** The page to return to | |
 | `after` | Minutes without use before returning | `2` |
+| `triggers` | Pages to open when an entity turns on | |
+
+### Open a page when something happens
+
+The card can also open a page on its own, such as the camera at the front door when the doorbell rings:
+
+```yaml
+type: custom:idle-return-card
+path: /dashboard-home/overview
+triggers:
+  - entity: binary_sensor.doorbell
+    path: /dashboard-home/front-door
+```
+
+The page opens when the entity changes from `off` to `on`. The time until the return starts again, so add the card to that page too.
 
 ## Good to know
 

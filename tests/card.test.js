@@ -105,6 +105,51 @@ test("kein Wechsel beim Bearbeiten, auf der Zielseite und nach dem Entfernen", (
   assert.equal(path(), "/dash/heizung");
 });
 
+const bell = { triggers: [{ entity: "binary_sensor.klingel", path: "/dash/tuer" }] };
+const state = (value) => ({ locale: { language: "de" }, states: { "binary_sensor.klingel": { state: value } } });
+const ring = (card, before = "off") => {
+  card.hass = state(before);
+  card.hass = state("on");
+  mock.timers.tick(500);
+};
+
+test("Klingeln öffnet die Seite und beginnt die Zeit bis zur Rückkehr neu", () => {
+  const card = mount(bell);
+  let detail;
+  document.body.addEventListener("hass-more-info", (event) => (detail = event.detail), { once: true });
+  tick(90);
+  ring(card);
+  assert.equal(path(), "/dash/tuer");
+  assert.deepEqual(detail, { entityId: null });
+  tick(90);
+  ring(card);
+  tick(115);
+  assert.equal(path(), "/dash/tuer");
+  tick(12);
+  assert.equal(path(), "/dash/start");
+});
+
+test("Auslöser wirkt nicht beim Laden, nach Ausfall, im Hintergrund und beim Bearbeiten", () => {
+  const card = mount(bell);
+  card.hass = state("on");
+  mock.timers.tick(500);
+  ring(card, "unavailable");
+  hidden = true;
+  ring(card);
+  hidden = false;
+  card.hass = state("on");
+  mock.timers.tick(500);
+  card.preview = true;
+  ring(card);
+  assert.equal(path(), "/dash/heizung");
+});
+
+test("prüft die Auslöser", () => {
+  for (const triggers of [{}, [{ entity: "a.a" }], [{ path: "/x" }], [{ entity: "a.a", path: "https://example.com" }]]) {
+    assert.throws(() => mount({ triggers }), /triggers/);
+  }
+});
+
 test("nur beim Bearbeiten sichtbar, deutsch oder englisch", () => {
   const card = mount();
   assert.equal(card.connectedWhileHidden, true);
@@ -122,7 +167,12 @@ test("Kartenauswahl und Editor", () => {
   assert.ok(entry.name && entry.description && entry.preview && entry.documentationURL);
   assert.deepEqual(Card.getStubConfig(), { path: "/dash/heizung" });
   const { schema, computeLabel } = Card.getConfigForm();
-  assert.deepEqual(schema.map(computeLabel), ["Page to return to", "Return after (default: 2)"]);
+  assert.deepEqual(schema.map(computeLabel), [
+    "Page to return to",
+    "Return after (default: 2)",
+    "Open a page when an entity turns on",
+  ]);
+  assert.deepEqual(Object.keys(schema[2].selector.object.fields), ["entity", "path"]);
   document.documentElement.lang = "de";
   assert.equal(Card.getConfigForm().computeLabel(schema[0]), "Zurück zu dieser Seite");
   document.documentElement.lang = "";
@@ -131,8 +181,11 @@ test("Kartenauswahl und Editor", () => {
 for (const file of ["README.md", "README.de.md"]) {
   test(`Beispiel in ${file} ist gültig`, () => {
     const readme = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
-    const { type, ...example } = parse(readme.match(/```yaml\n(.*?)```/s)[1]);
-    assert.equal(type, "custom:idle-return-card");
-    document.createElement("idle-return-card").setConfig(example);
+    const examples = [...readme.matchAll(/```yaml\n(.*?)```/gs)].map(([, yaml]) => parse(yaml));
+    assert.equal(examples.length, 2);
+    for (const { type, ...example } of examples) {
+      assert.equal(type, "custom:idle-return-card");
+      document.createElement("idle-return-card").setConfig(example);
+    }
   });
 }
